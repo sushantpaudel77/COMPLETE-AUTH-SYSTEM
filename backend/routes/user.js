@@ -1,8 +1,20 @@
 import express from 'express';
-import { loginUser, logOutUser, myProfile, refreshToken, registerUser, verifyOTP, verifyUser } from '../controllers/userController.js';
+import {
+  loginUser,
+  logOutUser,
+  myProfile,
+  refreshCSRF,
+  refreshToken,
+  registerUser,
+  verifyOTP,
+  verifyUser,
+  forgotPassword,
+  resetPassword,
+} from '../controllers/userController.js';
 import { validate } from '../middlewares/validate.js';
 import { loginSchema, registerSchema } from '../config/zod.js';
 import { isAuth } from '../middlewares/isAuth.js';
+import { verifyCSRFToken } from '../config/csrfMiddleware.js';
 
 const router = express.Router();
 
@@ -10,8 +22,11 @@ router.post('/register', validate(registerSchema), registerUser);
 router.get('/verify/:token', verifyUser);
 router.post('/login', validate(loginSchema), loginUser);
 router.post('/verify', verifyOTP);
-router.get('/me', isAuth, myProfile)
+router.get('/me', isAuth, myProfile);
 router.post('/refresh', refreshToken);
-router.post('/logout', isAuth, logOutUser);
+router.post('/logout', isAuth, verifyCSRFToken, logOutUser);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password/:token', resetPassword);
+router.post('/refresh-csrf', isAuth, refreshCSRF);
 
 export default router;

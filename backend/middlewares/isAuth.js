@@ -1,34 +1,45 @@
 import jwt from 'jsonwebtoken';
+import { generateAccessToken, verifyRefreshToken } from '../config/generateToken.js';
 import { redisClient } from '../index.js';
 import { User } from '../models/User.js';
 
 export const isAuth = async (req, res, next) => {
   try {
-    const token = req.cookies.accessToken;
+    const accessToken = req.cookies.accessToken;
+    const refreshToken = req.cookies.refreshToken;
 
-    if (!token) {
+    let userId = null;
+
+    if (accessToken) {
+      try {
+        const decodedData = jwt.verify(accessToken, process.env.JWT_SECRET);
+        userId = decodedData.id;
+      } catch {
+        // Access token expired/invalid: fallback to refresh token below.
+      }
+    }
+
+    if (!userId && refreshToken) {
+      const decodedRefresh = await verifyRefreshToken(refreshToken);
+      if (decodedRefresh?.id) {
+        userId = decodedRefresh.id;
+        generateAccessToken(userId, res);
+      }
+    }
+
+    if (!userId) {
       return res.status(403).json({
         message: 'Please login - no token',
       });
     }
 
-    let decodedData;
-
-    try {
-      decodedData = jwt.verify(token, process.env.JWT_SECRET);
-    } catch (err) {
-      return res.status(401).json({
-        message: 'Invalid or expired token',
-      });
-    }
-
-    const cacheUser = await redisClient.get(`user:${decodedData.id}`);
+    const cacheUser = await redisClient.get(`user:${userId}`);
     if (cacheUser) {
       req.user = JSON.parse(cacheUser);
       return next();
     }
 
-    const user = await User.findById(decodedData.id).select('-password');
+    const user = await User.findById(userId).select('-password');
 
     if (!user) {
       return res.status(400).json({

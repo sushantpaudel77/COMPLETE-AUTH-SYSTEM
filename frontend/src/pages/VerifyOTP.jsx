@@ -1,22 +1,25 @@
 import React from 'react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import axios from 'axios';
+import { Link, useNavigate } from 'react-router-dom';
+import api from '../apiInterceptor';
 import { server } from '../main';
 import { toast } from 'react-toastify';
+import { AppData } from '../context/AppContext';
 
 const VerifyOTP = () => {
   const [OTP, setOTP] = useState('');
   const [btnLoading, setBtnLoading] = useState(false);
+  const { fetchUser } = AppData();
+  const navigate = useNavigate();
 
   const submitHandler = async (e) => {
-    setBtnLoading(true);
     e.preventDefault();
+    setBtnLoading(true);
 
     const email = localStorage.getItem('email');
 
     try {
-      const { data } = await axios.post(
+      const { data } = await api.post(
         `${server}/api/v1/verify`,
         { email, OTP },
         {
@@ -25,7 +28,9 @@ const VerifyOTP = () => {
       );
 
       toast.success(data.message);
-      localStorage.clear('email');
+      localStorage.removeItem('email');
+      await fetchUser();
+      navigate('/');
     } catch (error) {
       toast.error(error.response.data.message);
     } finally {

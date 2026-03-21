@@ -1,8 +1,6 @@
-import axios from 'axios';
-import { useEffect, useState } from 'react';
-import { createContext } from 'react';
-import { server } from '../main';
-import { useContext } from 'react';
+import { useEffect, useState, createContext, useContext } from 'react';
+import api from '../apiInterceptor';
+import { toast } from 'react-toastify';
 
 const AppContext = createContext(null);
 
@@ -15,15 +13,27 @@ export const AppProvider = ({ children }) => {
   async function fetchUser() {
     setLoading(true);
     try {
-      const { data } = await axios.get(`${server}/api/v1/me`, {
-        withCredentials: true,
-      });
+      const { data } = await api.get('/api/v1/me');
+
       setUser(data);
       setIsAuth(true);
-    } catch (error) {
-      console.log(error);
+    } catch {
+      setUser(null);
+      setIsAuth(false);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function logoutUser(navigate) {
+    try {
+      const { data } = await api.post('/api/v1/logout');
+      toast.success(data.message);
+      setIsAuth(false);
+      setUser(null);
+      navigate('/login');
+    } catch {
+      toast.error('Something went wrong');
     }
   }
 
@@ -32,7 +42,9 @@ export const AppProvider = ({ children }) => {
   }, []);
 
   return (
-    <AppContext.Provider value={{ setIsAuth, isAuth, user, setUser, loading }}>
+    <AppContext.Provider
+      value={{ setIsAuth, isAuth, user, setUser, loading, logoutUser, fetchUser }}
+    >
       {children}
     </AppContext.Provider>
   );

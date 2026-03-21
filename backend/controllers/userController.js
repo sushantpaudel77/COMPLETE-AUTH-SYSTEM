@@ -1,16 +1,17 @@
+import { generateCSRFToken } from '../config/csrfMiddleware.js';
 import {
   generateAccessToken,
   generateToken,
   revokeRefreshToken,
   verifyRefreshToken,
 } from '../config/generateToken.js';
-import { getOtpHtml, getVerifyEmailHtml } from '../config/html.js';
+import { getOtpHtml, getVerifyEmailHtml, getResetPasswordHtml } from '../config/html.js';
 import sendMail from '../config/sendMail.js';
 import { redisClient } from '../index.js';
 import TryCatch from '../middlewares/TryCatch.js';
 import { User } from '../models/User.js';
 import bcrypt from 'bcryptjs';
-import crypto, { verify } from 'crypto';
+import crypto from 'crypto';
 
 export const registerUser = TryCatch(async (req, res) => {
   const { name, email, password } = req.body;
@@ -198,7 +199,7 @@ export const refreshToken = TryCatch(async (req, res) => {
   const refreshToken = req.cookies.refreshToken;
 
   if (!refreshToken) {
-    return res.status(401).json({
+    return res.status(403).json({
       message: 'Invalid refresh token',
     });
   }
@@ -206,7 +207,7 @@ export const refreshToken = TryCatch(async (req, res) => {
   const decode = await verifyRefreshToken(refreshToken);
 
   if (!decode) {
-    return res.status(401).json({
+    return res.status(403).json({
       message: 'Invalid refresh token.',
     });
   }
@@ -224,10 +225,90 @@ export const logOutUser = TryCatch(async (req, res) => {
 
   res.clearCookie('refreshToken');
   res.clearCookie('accessToken');
+  res.clearCookie('csrfToken');
 
   await redisClient.del(`user:${userId}`);
 
   res.json({
     message: 'Logged out successfully.',
+  });
+});
+
+export const forgotPassword = TryCatch(async (req, res) => {
+  const { email } = req.body;
+
+  const rateLimitKey = `forgot-password-rate-limit:${req.ip}:${email}`;
+
+  if (await redisClient.get(rateLimitKey)) {
+    return res.status(429).json({ message: 'Too many requests, try again later.' });
+  }
+
+  // Always respond the same way — don't reveal if email exists
+  const user = await User.findOne({ email });
+
+  if (user) {
+    const resetToken = crypto.randomBytes(32).toString('hex');
+    const resetKey = `reset:${resetToken}`;
+
+    await redisClient.set(resetKey, email, { EX: 300 }); // 5 min TTL
+
+    const resetUrl = `${process.env.CLIENT_URL}/reset-password/${resetToken}`;
+    const subject = 'Reset your password';
+    const html = getResetPasswordHtml({ email, token: resetToken });
+
+    await sendMail({ email, subject, html });
+  }
+
+  await redisClient.set(rateLimitKey, 'true', { EX: 60 });
+
+  // Same message regardless — prevents email enumeration
+  res.json({
+    message: 'If an account with that email exists, a reset link has been sent.',
+  });
+});
+
+export const resetPassword = TryCatch(async (req, res) => {
+  const { token } = req.params;
+  const { password } = req.body;
+
+  if (!token || !password) {
+    return res.status(400).json({ message: 'Please provide all details' });
+  }
+
+  const resetKey = `reset:${token}`;
+  const email = await redisClient.get(resetKey);
+
+  if (!email) {
+    return res.status(400).json({ message: 'Reset link is invalid or has expired' });
+  }
+
+  // Delete immediately — one-time use
+  await redisClient.del(resetKey);
+
+  const hashPassword = await bcrypt.hash(password, 10);
+
+  const user = await User.findOneAndUpdate(
+    { email },
+    { password: hashPassword },
+    { returnDocument: 'after' }
+  );
+
+  if (!user) {
+    return res.status(400).json({ message: 'User not found' });
+  }
+
+  // Invalidate any active sessions
+  await revokeRefreshToken(user._id);
+
+  res.json({ message: 'Password reset successfully. Please log in.' });
+});
+
+export const refreshCSRF = TryCatch(async (req, res) => {
+  const userId = req.user._id;
+  const newCSRFToken = await generateCSRFToken(userId, res);
+
+  res.json({
+    message: 'CSRF token refreshed successfully',
+    csrfToken: newCSRFToken,
   });
 });

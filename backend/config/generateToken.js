@@ -1,9 +1,10 @@
 import jwt from 'jsonwebtoken';
 import { redisClient } from '../index.js';
+import { generateCSRFToken, revokeCSRFToken } from './csrfMiddleware.js';
 
 export const generateToken = async (id, res) => {
   const accessToken = jwt.sign({ id }, process.env.JWT_SECRET, {
-    expiresIn: '2m',
+    expiresIn: '1m',
   });
 
   const refreshToken = jwt.sign({ id }, process.env.REFRESH_SECRET, {
@@ -16,19 +17,21 @@ export const generateToken = async (id, res) => {
 
   res.cookie('accessToken', accessToken, {
     httpOnly: true,
-    secure: false,       // must be false for localhost
-  sameSite: 'lax',     // allows cross-origin ports
-    maxAge: 2 * 60 * 1000,
+    secure: true,
+    sameSite: 'none',
+    maxAge: 1 * 60 * 1000,
   });
 
   res.cookie('refreshToken', refreshToken, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'none',
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    httpOnly: false, // prevents js from accessing the cookie eg(document.cookie)
-    sameSite: 'strict',
-    secure: true, // only for https
   });
 
-  return { accessToken, refreshToken };
+  const csrfToken = await generateCSRFToken(id, res);
+
+  return { accessToken, refreshToken, csrfToken };
 };
 
 export const verifyRefreshToken = async (refreshToken) => {
@@ -50,12 +53,13 @@ export const generateAccessToken = (id, res) => {
   });
   res.cookie('accessToken', accessToken, {
     httpOnly: true,
-    secure: true, // only for https
-    sameSite: 'strict',
+    secure: true,
+    sameSite: 'none',
     maxAge: 1 * 60 * 1000,
   });
 };
 
 export const revokeRefreshToken = async (userId) => {
   await redisClient.del(`refresh_token:${userId}`);
+  await revokeCSRFToken(userId);
 };
