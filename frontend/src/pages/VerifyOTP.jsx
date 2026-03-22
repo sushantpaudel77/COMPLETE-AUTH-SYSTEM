@@ -2,7 +2,6 @@ import React from 'react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../apiInterceptor';
-import { server } from '../main';
 import { toast } from 'react-toastify';
 import { AppData } from '../context/AppContext';
 
@@ -19,18 +18,12 @@ const VerifyOTP = () => {
     const email = localStorage.getItem('email');
 
     try {
-      const { data } = await api.post(
-        `${server}/api/v1/verify`,
-        { email, OTP },
-        {
-          withCredentials: true,
-        }
-      );
+      const { data } = await api.post('/api/v1/verify', { email, OTP });
 
       toast.success(data.message);
       localStorage.removeItem('email');
-      await fetchUser();
-      navigate('/');
+      await fetchUser({ silent: true });
+      navigate('/', { replace: true });
     } catch (error) {
       toast.error(error.response.data.message);
     } finally {

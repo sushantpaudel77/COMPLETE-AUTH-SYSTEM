@@ -16,7 +16,10 @@ const Login = () => {
     setBtnLoading(true);
     e.preventDefault();
     try {
-      const { data } = await axios.post(`${server}/api/v1/login`, { email, password });
+      const { data } = await axios.post(`${server}/api/v1/login`, {
+        email,
+        password,
+      });
       toast.success(data.message);
       localStorage.setItem('email', email);
       navigate('/verifyOTP');
@@ -34,7 +37,9 @@ const Login = () => {
           onSubmit={submitHandler}
           className="lg:w-2/6 md:w-1/2 bg-gray-100 rounded-lg p-8 flex flex-col w-full"
         >
-          <h2 className="text-gray-900 text-lg font-medium title-font mb-5">Sign Up</h2>
+          <h2 className="text-gray-900 text-lg font-medium title-font mb-5">
+            Sign Up
+          </h2>
 
           <div className="relative mb-4">
             <label htmlFor="email" className="leading-7 text-sm text-gray-600">
@@ -52,7 +57,10 @@ const Login = () => {
           </div>
 
           <div className="relative mb-4">
-            <label htmlFor="password" className="leading-7 text-sm text-gray-600">
+            <label
+              htmlFor="password"
+              className="leading-7 text-sm text-gray-600"
+            >
               Password
             </label>
             <input
@@ -72,9 +80,17 @@ const Login = () => {
             {btnLoading ? 'Submitting...' : 'Button'}
           </button>
 
-          <Link to={'/register'} className="text-xs text-gray-500 mt-3">
-            Don't have an account?
-          </Link>
+          <div className="flex flex-col gap-2 mt-3">
+            <Link
+              to="/forgot-password"
+              className="text-xs text-indigo-600 hover:underline"
+            >
+              Forgot password?
+            </Link>
+            <Link to={'/register'} className="text-xs text-gray-500">
+              Don&apos;t have an account?
+            </Link>
+          </div>
         </form>
       </div>
     </section>

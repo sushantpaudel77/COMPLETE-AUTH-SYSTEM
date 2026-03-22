@@ -12,6 +12,16 @@ import TryCatch from '../middlewares/TryCatch.js';
 import { User } from '../models/User.js';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import { OAuth2Client } from 'google-auth-library';
+
+let googleOAuthClient = null;
+function getGoogleOAuthClient() {
+  if (!process.env.GOOGLE_CLIENT_ID) return null;
+  if (!googleOAuthClient) {
+    googleOAuthClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+  }
+  return googleOAuthClient;
+}
 
 export const registerUser = TryCatch(async (req, res) => {
   const { name, email, password } = req.body;
@@ -186,13 +196,30 @@ export const verifyOTP = TryCatch(async (req, res) => {
   res.status(200).json({
     message: `Welcome ${user.name}`,
     user,
+    sessionInfo: {
+      sessionId: tokenData.sessionId,
+      loginTime: new Date().toISOString(),
+      csrfToken: tokenData.csrfToken,
+    },
   });
 });
 
 export const myProfile = TryCatch(async (req, res) => {
   const user = req.user;
+  const sessionId = req.sessionId;
+  const sessionData = await redisClient.get(`session:${sessionId}`);
+  let sessionInfo = null;
 
-  res.json(user);
+  if (sessionData) {
+    const parsedSession = JSON.parse(sessionData);
+    sessionInfo = {
+      sessionId,
+      loginTime: parsedSession.createdAt,
+      lastActivity: parsedSession.lastActivity,
+    };
+  }
+
+  res.json({ user, sessionInfo });
 });
 
 export const refreshToken = TryCatch(async (req, res) => {
@@ -207,12 +234,16 @@ export const refreshToken = TryCatch(async (req, res) => {
   const decode = await verifyRefreshToken(refreshToken);
 
   if (!decode) {
+    res.clearCookie('refreshToken');
+    res.clearCookie('csrfToken');
+    res.clearCookie('accessToken');
+
     return res.status(403).json({
-      message: 'Invalid refresh token.',
+      message: 'Session Expired. Please login',
     });
   }
 
-  generateAccessToken(decode.id, res);
+  generateAccessToken(decode.id, decode.sessionId, res);
 
   res.status(200).json({
     message: 'Token refreshed',
@@ -224,8 +255,8 @@ export const logOutUser = TryCatch(async (req, res) => {
   await revokeRefreshToken(userId);
 
   res.clearCookie('refreshToken');
-  res.clearCookie('accessToken');
   res.clearCookie('csrfToken');
+  res.clearCookie('accessToken');
 
   await redisClient.del(`user:${userId}`);
 
@@ -303,6 +334,60 @@ export const resetPassword = TryCatch(async (req, res) => {
   res.json({ message: 'Password reset successfully. Please log in.' });
 });
 
+/** Sign in / sign up with Google ID token (from @react-oauth/google One Tap / button). */
+export const googleLogin = TryCatch(async (req, res) => {
+  const { credential } = req.body;
+  if (!credential) {
+    return res.status(400).json({ message: 'Missing Google credential' });
+  }
+
+  const client = getGoogleOAuthClient();
+  if (!client) {
+    return res.status(503).json({ message: 'Google sign-in is not configured on the server' });
+  }
+
+  const ticket = await client.verifyIdToken({
+    idToken: credential,
+    audience: process.env.GOOGLE_CLIENT_ID,
+  });
+
+  const payload = ticket.getPayload();
+  const email = payload?.email?.toLowerCase()?.trim();
+  const sub = payload?.sub;
+  const rawName = (payload?.name || payload?.email?.split('@')[0] || 'User').trim();
+  const safeName = rawName.length >= 3 ? rawName : `User ${sub?.slice(0, 8) || 'Google'}`;
+
+  if (!email || !sub) {
+    return res.status(400).json({ message: 'Google did not return a valid email' });
+  }
+
+  let user = await User.findOne({
+    $or: [{ googleId: sub }, { email }],
+  });
+
+  if (user) {
+    if (!user.googleId) {
+      user.googleId = sub;
+      await user.save();
+    }
+  } else {
+    const randomPassword = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    user = await User.create({
+      name: safeName,
+      email,
+      password: randomPassword,
+      googleId: sub,
+    });
+  }
+
+  await generateToken(user._id, res);
+
+  res.status(200).json({
+    message: `Welcome ${user.name}`,
+    user,
+  });
+});
+
 export const refreshCSRF = TryCatch(async (req, res) => {
   const userId = req.user._id;
   const newCSRFToken = await generateCSRFToken(userId, res);
@@ -311,4 +396,8 @@ export const refreshCSRF = TryCatch(async (req, res) => {
     message: 'CSRF token refreshed successfully',
     csrfToken: newCSRFToken,
   });
+});
+
+export const adminController = TryCatch(async (req, res) => {
+  res.json({ message: 'Hello Admin' });
 });

@@ -25,6 +25,12 @@ const schema = new mongoose.Schema(
       // enum: ['user', 'admin', 'moderator'],
       default: 'user',
     },
+    googleId: {
+      type: String,
+      sparse: true,
+      unique: true,
+      index: true,
+    },
   },
   { timestamps: true }
 );

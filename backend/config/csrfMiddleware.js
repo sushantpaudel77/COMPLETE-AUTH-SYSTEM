@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { redisClient } from '../index.js';
 
+const isProduction = process.env.NODE_ENV === 'production';
+
 export const generateCSRFToken = async (userId, res) => {
   const csrfToken = crypto.randomBytes(32).toString('hex');
 
@@ -10,8 +12,8 @@ export const generateCSRFToken = async (userId, res) => {
 
   res.cookie('csrfToken', csrfToken, {
     httpOnly: false,
-    secure: true,
-    sameSite: 'none',
+    secure: isProduction,
+    sameSite: isProduction ? 'none' : 'lax',
     maxAge: 60 * 60 * 1000,
   });
 
@@ -34,7 +36,7 @@ export const verifyCSRFToken = async (req, res, next) => {
       req.headers['x-csrf-token'] || req.headers['x-xsrf-token'] || req.headers['csrf-token'];
 
     if (!clientToken) {
-      res.status(403).json({
+      return res.status(403).json({
         message: 'CSRF token missing. Please refresh the page.',
         code: 'CSRF_TOKEN_MISSING',
       });

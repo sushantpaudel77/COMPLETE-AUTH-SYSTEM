@@ -10,18 +10,24 @@ export const AppProvider = ({ children }) => {
 
   const [isAuth, setIsAuth] = useState(false);
 
-  async function fetchUser() {
-    setLoading(true);
+  /**
+   * @param {{ silent?: boolean }} opts - silent=true: don't toggle global `loading` (keeps Router mounted).
+   *        Use after login/OTP so the app shell doesn't unmount and break navigation to Home.
+   */
+  async function fetchUser(opts = {}) {
+    const silent = opts.silent === true;
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get('/api/v1/me');
-
-      setUser(data);
+      // Backend returns { user, sessionInfo } from myProfile
+      const profile = data?.user ?? data;
+      setUser(profile);
       setIsAuth(true);
     } catch {
       setUser(null);
       setIsAuth(false);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }
 
